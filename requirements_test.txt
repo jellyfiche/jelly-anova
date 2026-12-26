@@ -3,3 +3,5 @@
 pytest-homeassistant-custom-component==0.13.375
 # Home Assistant camera needs this; the test package does not install it (camera manifest).
 PyTurboJPEG==1.8.3
+# Install with Home Assistant's own pins, or newer helper packages break the test kit's setup:
+#   uv pip install -r requirements_test.txt -c <site-packages>/homeassistant/package_constraints.txt

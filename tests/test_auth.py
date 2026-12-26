@@ -23,7 +23,7 @@ def fake_real_shaped_key():
 
 
 async def test_sign_in_ok(hass, aioclient_mock):
-    aioclient_mock.post(SIGN_IN_URL, json={"refreshToken": "refresh-1", "localId": "u"})
+    aioclient_mock.post(SIGN_IN_URL, json={"refreshToken": "refresh-1", "localId": "u"})  # leak-check: allow
     session = async_get_clientsession(hass)
     assert await sign_in(session, KEY, "a@example.com", "pw") == "refresh-1"
     body = aioclient_mock.mock_calls[0][2]
@@ -68,7 +68,7 @@ async def test_token_cached(hass, aioclient_mock, monkeypatch):
     assert await a.access_token() == "id-1"
     assert aioclient_mock.call_count == 1
     form = aioclient_mock.mock_calls[0][2]
-    assert form == {"grant_type": "refresh_token", "refresh_token": "refresh-1"}
+    assert form == {"grant_type": "refresh_token", "refresh_token": "refresh-1"}  # leak-check: allow
 
 
 async def test_token_renewed_near_expiry(hass, aioclient_mock, monkeypatch):

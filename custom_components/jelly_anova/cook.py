@@ -258,6 +258,45 @@ def build_start(req: CookRequest, cooker_id: str) -> tuple[dict, str]:
     return payload, cook_id
 
 
+THRESHOLD_MATCH_C = 0.01  # the oven echoes temperatures as 32-bit floats, so equal is "this close"
+
+
+def _setpoint(bulbs: dict, bulb: str) -> float | None:
+    bulb_node = bulbs.get(bulb)
+    setpoint = bulb_node.get("setpoint") if isinstance(bulb_node, dict) else None
+    value = setpoint.get("celsius") if isinstance(setpoint, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
+
+
+def _move_thresholds(stage: dict, bulb: str, before: float, after: float) -> None:
+    """A new temperature also moves the "once preheated" thresholds that sat at the old one.
+
+    The stage's own entry and its timer's entry can each wait for the oven to reach the setpoint.
+    Left at the old value after a lowering, the timer never starts; after a raise it starts
+    early. Listed, not proven on this oven: seen on another 2.0 oven with the same firmware
+    (sinabahram/anova-oven-bridge, docs/protocol.md V8). A threshold set to anything other
+    than the old setpoint was chosen on purpose and is left alone.
+    """
+    key = f"nodes.temperatureBulbs.{bulb}.current.celsius"
+    do = stage.get("do")
+    timer = do.get("timer") if isinstance(do, dict) else None
+    for entry in (stage.get("entry"), timer.get("entry") if isinstance(timer, dict) else None):
+        conditions = entry.get("conditions") if isinstance(entry, dict) else None
+        if not isinstance(conditions, dict):
+            continue
+        for group in conditions.values():
+            test = group.get(key) if isinstance(group, dict) else None
+            if not isinstance(test, dict):
+                continue
+            for op, value in test.items():
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    continue
+                if abs(value - before) <= THRESHOLD_MATCH_C:
+                    test[op] = after
+
+
 def updated_stage(active_stage: dict, changes: dict) -> dict:
     """Copy the active stage with the changes applied; every other field is kept as the oven sent it."""
     unknown = set(changes) - UPDATE_KEYS
@@ -269,7 +308,10 @@ def updated_stage(active_stage: dict, changes: dict) -> dict:
         bulbs = do.setdefault("temperatureBulbs", {})
         bulb = bulbs.get("mode", "dry")
         celsius = _check_temperature(changes.get("temperature_c"), changes.get("temperature_f"), bulb == "wet")
+        before = _setpoint(bulbs, bulb)
         bulbs.setdefault(bulb, {})["setpoint"] = {"celsius": celsius}
+        if before is not None:
+            _move_thresholds(stage, bulb, before, celsius)
     if "vent" in changes:
         do.setdefault("exhaustVent", {})["state"] = _check_vent(changes["vent"])
     if "fan" in changes:

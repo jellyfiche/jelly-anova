@@ -41,7 +41,7 @@ async def start(hass):
 
 
 async def test_flow_never_stores_password(hass, aioclient_mock, key_found):
-    aioclient_mock.post(SIGN_IN_URL, json={"refreshToken": "refresh-1", "localId": "uid"})
+    aioclient_mock.post(SIGN_IN_URL, json={"refreshToken": "refresh-1", "localId": "uid"})  # leak-check: allow
     result = await start(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"next_step_id": "login"}
@@ -55,7 +55,7 @@ async def test_flow_never_stores_password(hass, aioclient_mock, key_found):
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     data = result["data"]
-    assert data == {"refresh_token": "refresh-1", "personal_token": "pat-1", "api_key": KEY}
+    assert data == {"refresh_token": "refresh-1", "personal_token": "pat-1", "api_key": KEY}  # leak-check: allow
     assert EMAIL not in repr(result) and TYPED not in repr(result)
     assert EMAIL not in repr(result["result"].unique_id)
 
@@ -86,7 +86,7 @@ async def test_flow_cannot_connect(hass, aioclient_mock, key_found):
 
 
 async def test_flow_asks_for_key_when_not_found(hass, aioclient_mock, key_missing):
-    aioclient_mock.post(SIGN_IN_URL, json={"refreshToken": "refresh-1"})
+    aioclient_mock.post(SIGN_IN_URL, json={"refreshToken": "refresh-1"})  # leak-check: allow
     result = await start(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"next_step_id": "login"}
@@ -228,7 +228,7 @@ async def test_reauth_falls_back_to_stored_key_then_asks(hass, aioclient_mock, m
 async def test_typed_key_overrides_found_key(hass, aioclient_mock, monkeypatch):
     bad_url = f"{auth.SIGN_IN_URL}?key=found-bad"
     aioclient_mock.post(bad_url, status=400, json=BAD_KEY_BODY)
-    aioclient_mock.post(SIGN_IN_URL, json={"refreshToken": "refresh-1"})
+    aioclient_mock.post(SIGN_IN_URL, json={"refreshToken": "refresh-1"})  # leak-check: allow
     discovers(monkeypatch, "found-bad")
     result = await start(hass)
     result = await hass.config_entries.flow.async_configure(

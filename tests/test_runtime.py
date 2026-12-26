@@ -398,6 +398,48 @@ async def test_start_returns_only_once_a_report_shows_the_cook(rig):
     assert await pending == cook_id
 
 
+def idle_report_listing(cook_id):
+    """An idle report that still carries a cook section: the oven took the start and did not cook."""
+    raw = {
+        "updatedTimestamp": dt_util.utcnow().isoformat(),
+        "state": {"mode": "idle"},
+        "nodes": {},
+        "cook": {"cookId": cook_id, "originSource": "ios", "activeStageIndex": 0, "stages": NO_TIMER},
+    }
+    return parse_state({"state": raw}, None)
+
+
+async def test_start_shown_by_an_idle_report_is_not_a_started_cook(rig, monkeypatch):
+    """The oven can list the new cook and stay idle: that is not a cook, and the caller hears so."""
+    monkeypatch.setattr(runtime_module, "START_SEEN_WAIT", 0.05)
+    rt = await rig.boot()
+    rt.on_state(report("idle"))
+    rig.conn.shows_start = False
+    pending = asyncio.ensure_future(rt.start(CookRequest(temperature_f=350)))
+    await rig.settle()
+    cook_id = rig.saved["cook_id"]
+    rt.on_state(idle_report_listing(cook_id))
+    await rig.settle()
+    assert not pending.done()
+    with pytest.raises(HomeAssistantError, match="accepted the cook but did not start it"):
+        await pending
+    assert rig.saved["cook_id"] == cook_id and rig.saved["stop_at"]  # a late start is still limited
+
+
+async def test_start_shown_idle_then_cooking_is_a_started_cook(rig):
+    rt = await rig.boot()
+    rt.on_state(report("idle"))
+    rig.conn.shows_start = False
+    pending = asyncio.ensure_future(rt.start(CookRequest(temperature_f=350)))
+    await rig.settle()
+    cook_id = rig.saved["cook_id"]
+    rt.on_state(idle_report_listing(cook_id))
+    await rig.settle()
+    assert not pending.done()
+    rt.on_state(report("cook", cook_id))
+    assert await pending == cook_id
+
+
 async def test_start_ignored_by_the_oven_says_so_and_keeps_the_stop_time(rig, monkeypatch):
     assert runtime_module.START_SEEN_WAIT == 10
     monkeypatch.setattr(runtime_module, "START_SEEN_WAIT", 0.01)

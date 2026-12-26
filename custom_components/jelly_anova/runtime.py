@@ -834,8 +834,14 @@ class OvenRuntime:
                 ) from None
         # The oven answers ok to some starts and ignores them, so ok alone is not a started cook.
         # Outside the lock: a Stop or another start must not wait for this.
+        # A report can also carry the new cook while the oven stays idle (seen once in thirteen
+        # starts sent right after a cook ended, on another 2.0 oven with this firmware:
+        # sinabahram/anova-oven-bridge, docs/protocol.md V10), so the cook must show as running.
         seen = await self._wait_for(
-            lambda report: report.cook is not None and report.cook.cook_id == cook_id, START_SEEN_WAIT
+            lambda report: report.mode != "idle"
+            and report.cook is not None
+            and report.cook.cook_id == cook_id,
+            START_SEEN_WAIT,
         )
         if seen is None:
             # A late start is still possible, so the saved stop time stays.

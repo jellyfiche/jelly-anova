@@ -302,11 +302,10 @@ def test_updated_stage_refuses_bad_values():
 
 def test_updated_stage_fahrenheit():
     stage = first_stage(temperature_c=60, minutes=5, timer_mode="When Preheated")
-    entry = copy.deepcopy(stage["do"]["timer"]["entry"])
     stage["entry"] = {"keep": "me"}
     new = updated_stage(stage, {"temperature_f": 425})
     assert new["do"]["temperatureBulbs"]["dry"]["setpoint"] == {"celsius": 218.33}
-    assert new["entry"] == {"keep": "me"} and new["do"]["timer"]["entry"] == entry
+    assert new["entry"] == {"keep": "me"}
     assert updated_stage(stage, {"temperature_c": 100})["do"]["temperatureBulbs"]["dry"]["setpoint"] == {"celsius": 100}
     with pytest.raises(CookError):
         updated_stage(stage, {"temperature_c": 100, "temperature_f": 212})
@@ -368,3 +367,65 @@ def test_updated_stage_timer_seconds_must_be_whole(seconds):
 def test_updated_stage_whole_float_seconds_accepted():
     new = updated_stage(first_stage(temperature_c=60, minutes=5), {"timer_seconds": 90.0})
     assert new["do"]["timer"]["initial"] == 90
+
+
+DRY_NOW = "nodes.temperatureBulbs.dry.current.celsius"
+
+
+def test_updated_stage_temperature_moves_the_preheat_thresholds():
+    """Lowered or raised, the timer still starts when the oven reaches the temperature now asked for."""
+    stage = first_stage(temperature_c=200, minutes=5, timer_mode="When Preheated")
+    before = copy.deepcopy(stage)
+    assert stage["do"]["timer"]["entry"] == {"conditions": {"or": {DRY_NOW: {">=": 200}}}}
+    new = updated_stage(stage, {"temperature_c": 175})
+    assert new["do"]["timer"]["entry"] == {"conditions": {"or": {DRY_NOW: {">=": 175}}}}
+    assert stage == before  # the stage handed in is not changed
+
+
+def test_updated_stage_temperature_moves_the_apps_thresholds_as_the_oven_echoes_them():
+    """An app cook waits in both places, and the oven reports its numbers as 32-bit floats."""
+    stage = first_stage(temperature_c=60, minutes=20)
+    stage["do"]["temperatureBulbs"]["dry"]["setpoint"] = {"celsius": 176.66667}
+    stage["do"]["timer"]["entry"] = {"conditions": {"and": {DRY_NOW: {">=": 176.66666666666666}}}}
+    stage["entry"] = {"conditions": {"and": {DRY_NOW: {">=": 176.66667}}}}
+    new = updated_stage(stage, {"temperature_f": 400})
+    assert new["do"]["timer"]["entry"] == {"conditions": {"and": {DRY_NOW: {">=": 204.44}}}}
+    assert new["entry"] == {"conditions": {"and": {DRY_NOW: {">=": 204.44}}}}
+
+
+def test_updated_stage_temperature_leaves_other_thresholds_alone():
+    """A threshold that was not the old setpoint, on another reading, or not a wait at all, stays."""
+    stage = first_stage(temperature_c=190, minutes=5, timer_mode="Manually")
+    manual = copy.deepcopy(stage["do"]["timer"]["entry"])
+    stage["entry"] = {
+        "conditions": {
+            "and": {
+                DRY_NOW: {">=": 30},
+                "nodes.temperatureBulbs.wet.current.celsius": {">=": 190},
+                "nodes.temperatureProbe.current.celsius": {">=": 190},
+            }
+        }
+    }
+    entry = copy.deepcopy(stage["entry"])
+    new = updated_stage(stage, {"temperature_c": 150})
+    assert new["entry"] == entry and new["do"]["timer"]["entry"] == manual
+    odd = first_stage(temperature_c=190, minutes=5)
+    odd["entry"] = {"conditions": [1, 2]}
+    odd["do"]["timer"]["entry"] = {"conditions": {"or": {DRY_NOW: ">= 190", "x": None}}}
+    kept = copy.deepcopy(odd)
+    new = updated_stage(odd, {"temperature_c": 150})
+    assert new["entry"] == kept["entry"] and new["do"]["timer"]["entry"] == kept["do"]["timer"]["entry"]
+
+
+def test_updated_stage_wet_bulb_temperature_moves_only_the_wet_threshold():
+    stage = first_stage(temperature_c=60, humidity=40, minutes=5)
+    wet_now = "nodes.temperatureBulbs.wet.current.celsius"
+    stage["do"]["timer"]["entry"] = {"conditions": {"or": {wet_now: {">=": 60}, DRY_NOW: {">=": 60}}}}
+    new = updated_stage(stage, {"temperature_c": 70})
+    assert new["do"]["timer"]["entry"] == {"conditions": {"or": {wet_now: {">=": 70}, DRY_NOW: {">=": 60}}}}
+
+
+def test_updated_stage_other_changes_leave_the_thresholds():
+    stage = first_stage(temperature_c=200, minutes=5, timer_mode="When Preheated")
+    new = updated_stage(stage, {"fan": 50, "timer_seconds": 240})
+    assert new["do"]["timer"]["entry"] == stage["do"]["timer"]["entry"]

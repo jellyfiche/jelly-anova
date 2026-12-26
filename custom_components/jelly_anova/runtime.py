@@ -172,6 +172,7 @@ class OvenRuntime:
         self.live_stream = OvenLiveStream(hass, connection, session)  # the camera's video
         self._store: Store = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self.run_task: asyncio.Task | None = None  # connection.run(), set by async_setup_entry
+        self.oven_device_id: str | None = None  # the oven's id in the device registry, set by async_setup_entry
 
         self.state: OvenState | None = None
         self._connected = False

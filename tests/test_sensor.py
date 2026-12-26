@@ -238,6 +238,27 @@ async def test_maintenance_hangs_off_the_oven_and_holds_its_entities(hass, entry
         assert device_of(domain, key) == oven.id, key
 
 
+async def test_setup_uses_nothing_home_assistant_is_retiring(hass, fake, caplog):  # noqa: F811
+    """Home Assistant logs a warning that names the integration for each retired call."""
+    from custom_components.jelly_anova.device_trigger import async_get_triggers
+
+    made = MockConfigEntry(domain=DOMAIN, data=DATA)
+    made.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    devices.async_get_or_create(  # a part from 0.4.0, so the tidy-up runs too
+        config_entry_id=made.entry_id, identifiers={(DOMAIN, f"{made.entry_id}_steam")}, name="x"
+    )
+    assert await hass.config_entries.async_setup(made.entry_id)
+    await hass.async_block_till_done()
+    oven = devices.async_get_device_by_identifier((DOMAIN, made.entry_id), made.entry_id)
+    upkeep = devices.async_get_device_by_identifier((DOMAIN, f"{made.entry_id}_maintenance"), made.entry_id)
+    assert await async_get_triggers(hass, oven.id)
+    assert await async_get_triggers(hass, upkeep.id) == []
+    assert devices.async_get_device_by_identifier((DOMAIN, f"{made.entry_id}_steam"), made.entry_id) is None
+    retired = [r.getMessage() for r in caplog.records if "jelly_anova" in r.getMessage() and "deprecated" in r.getMessage()]
+    assert retired == []
+
+
 async def test_an_install_with_the_old_parts_is_tidied_and_ids_stay(hass, fake):  # noqa: F811
     """From 0.4.0: the probe sat on its own device and wear was Diagnostic. Same unique ids."""
     made = MockConfigEntry(domain=DOMAIN, data=DATA)

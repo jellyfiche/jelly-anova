@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity, EntityDescription
@@ -16,21 +18,32 @@ MANUFACTURER = "Anova"
 MODEL = "Precision Oven 2.0"
 
 
+def oven_fields(entry_id: str) -> dict[str, Any]:
+    """What describes the oven's device, as plain fields: for the registry and for DeviceInfo."""
+    return {
+        "identifiers": {(DOMAIN, entry_id)},
+        "name": DEVICE_NAME,
+        "manufacturer": MANUFACTURER,
+        "model": MODEL,
+    }
+
+
 def oven_device(entry_id: str) -> DeviceInfo:
     """The oven itself: the device the parts hang off, and the one that has the triggers."""
-    return DeviceInfo(
-        identifiers={(DOMAIN, entry_id)}, name=DEVICE_NAME, manufacturer=MANUFACTURER, model=MODEL
-    )
+    return DeviceInfo(**oven_fields(entry_id))
 
 
-def part_device(entry_id: str, part: str) -> DeviceInfo:
-    return DeviceInfo(
-        identifiers={(DOMAIN, f"{entry_id}_{part}")},
-        name=f"{DEVICE_NAME} {PART_NAMES[part]}",
-        manufacturer=MANUFACTURER,
-        model=MODEL,
-        via_device=(DOMAIN, entry_id),
-    )
+def part_device(entry_id: str, part: str, oven_device_id: str | None) -> DeviceInfo:
+    """A part of the oven. It points at the oven by the oven's id in the device registry."""
+    fields: dict[str, Any] = {
+        "identifiers": {(DOMAIN, f"{entry_id}_{part}")},
+        "name": f"{DEVICE_NAME} {PART_NAMES[part]}",
+        "manufacturer": MANUFACTURER,
+        "model": MODEL,
+    }
+    if oven_device_id is not None:
+        fields["via_device_id"] = oven_device_id
+    return DeviceInfo(**fields)
 
 
 class JellyAnovaEntity(Entity):
@@ -44,7 +57,9 @@ class JellyAnovaEntity(Entity):
         self.entity_description = description
         self._attr_unique_id = f"{entry_id}_{description.key}"
         part = part_of(description.key)
-        self._attr_device_info = oven_device(entry_id) if part is None else part_device(entry_id, part)
+        self._attr_device_info = (
+            oven_device(entry_id) if part is None else part_device(entry_id, part, runtime.oven_device_id)
+        )
 
     @property
     def available(self) -> bool:

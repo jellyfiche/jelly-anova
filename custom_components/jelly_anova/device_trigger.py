@@ -31,8 +31,7 @@ async def async_get_triggers(hass: HomeAssistant, device_id: str) -> list[dict[s
     """List the triggers of an oven device (and nothing for any other device)."""
     device = dr.async_get(hass).async_get(device_id)
     # The oven itself, not its parts: a part's identifier carries a suffix and is not an entry id.
-    entries = set(device.config_entries) if device is not None else set()
-    if device is None or not any(d == DOMAIN and ident in entries for d, ident in device.identifiers):
+    if device is None or (DOMAIN, device.config_entry_id) not in device.identifiers:
         return []
     return [
         {

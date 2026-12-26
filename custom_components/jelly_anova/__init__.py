@@ -14,7 +14,7 @@ from homeassistant.helpers.typing import ConfigType
 from .auth import AnovaAuth
 from .connection import OvenConnection
 from .const import DOMAIN
-from .entity import oven_device
+from .entity import oven_fields
 from .parts import PART_NAMES, RETIRED_PARTS
 from .runtime import OvenRuntime
 from .services import async_setup_services
@@ -75,8 +75,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Not listen_once: its remover errors if the stop already fired before the unload.
     entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, stop_video))
-    # The oven's device first: its parts point at it (via_device), whichever platform loads first.
-    dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **oven_device(entry.entry_id))
+    # The oven's device first: its parts point at it by its id, whichever platform loads first.
+    oven = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **oven_fields(entry.entry_id))
+    runtime.oven_device_id = oven.id
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _tidy_devices(hass, entry)
     return True
@@ -90,7 +91,7 @@ def _tidy_devices(hass: HomeAssistant, entry: ConfigEntry) -> None:
     for part in RETIRED_PARTS:
         old = devices.async_get_device_by_identifier((DOMAIN, f"{entry.entry_id}_{part}"), entry.entry_id)
         if old is not None and not er.async_entries_for_device(entities, old.id, include_disabled_entities=True):
-            devices.async_update_device(old.id, remove_config_entry_id=entry.entry_id)
+            devices.async_remove_device(old.id)
     for part in PART_NAMES:
         made = devices.async_get_device_by_identifier((DOMAIN, f"{entry.entry_id}_{part}"), entry.entry_id)
         if made is not None and oven is not None and made.area_id is None and oven.area_id is not None:
